@@ -64,8 +64,12 @@ local function get_leaderboard_text()
 
     -- Build the display string
     local text = "Top Killers:\n"
+    local inter = 0
     for i = 1, math.min(5, #all_kills) do
-        text = text .. i .. ". " .. all_kills[i].name .. " - " .. all_kills[i].kills .. "\n"
+        if core.get_player_by_name(all_kills[i].name) then
+          inter = inter + 1
+          text = text .. inter .. ". " .. all_kills[i].name .. " - " .. all_kills[i].kills .. "\n"
+        end
     end
     
     return text
@@ -82,6 +86,7 @@ local function update_all_leaderboards()
         end
     end
 end
+
 
 -- When a player joins, load their stats and create the HUD
 core.register_on_joinplayer(function(player)
@@ -130,6 +135,7 @@ core.register_on_leaveplayer(function(player)
     save_stats(name)
     hud_ids[name] = nil
     player_stats[name] = nil
+    update_all_leaderboards()
 end)
 
 local kill_credit = {}
@@ -177,3 +183,38 @@ core.register_on_dieplayer(function(player, reason)
       end
     end
 end)
+
+
+-- Admin command to wipe all stats
+core.register_chatcommand("clearkills", {
+    description = "Clears all player kill and death stats (requires server priv)",
+    privs = {server = true},
+    func = function(name, param)
+        -- 1. Clear runtime stats for players currently online
+        for pname, stats in pairs(player_stats) do
+            stats.kills = 0
+            stats.deaths = 0
+        end
+        
+        -- 2. Clear all persistent storage stats
+        local data = storage:to_table().fields
+        for k, _ in pairs(data) do
+            if k:sub(1, 6) == "kills_" or k:sub(1, 7) == "deaths_" then
+                storage:set_int(k, 0)
+            end
+        end
+        
+        -- 3. Visually reset personal HUDs for everyone online
+        for _, player in ipairs(core.get_connected_players()) do
+            update_hud(player)
+        end
+        
+        -- 4. Visually reset the global leaderboard
+        update_all_leaderboards()
+        
+        -- Broadcast a message so everyone knows what happened
+        core.chat_send_all("All kill and death statistics have been reset by an admin.")
+        
+        return true, "Stats cleared successfully."
+    end,
+})
